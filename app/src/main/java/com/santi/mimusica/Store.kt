@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class Song(val id: String, var title: String, val artist: String, val file: String)
+data class Song(val id: String, var title: String, var artist: String, val file: String)
 data class Playlist(val id: String, var name: String, val songIds: MutableList<String>)
 
 /** Biblioteca guardada en el almacenamiento privado. Usar solo desde el hilo principal. */
@@ -61,12 +61,15 @@ object Store {
 
     fun fileOf(song: Song) = File(dir, song.file)
 
+    fun coverOf(song: Song) = File(dir, "${song.id}.cover")
+
     fun songsOf(playlist: Playlist) = playlist.songIds.mapNotNull { id -> songs.find { it.id == id } }
 
-    fun addSong(id: String, title: String, artist: String, downloaded: File) {
+    fun addSong(id: String, title: String, artist: String, downloaded: File, cover: File?) {
         val name = "$id.${downloaded.extension}"
         val target = File(dir, name)
         check(downloaded.renameTo(target)) { "No se pudo guardar la canción" }
+        cover?.renameTo(File(dir, "$id.cover"))
         songs.removeAll { it.id == id }
         songs += Song(id, title, artist, name)
         save()
@@ -74,6 +77,7 @@ object Store {
 
     fun deleteSong(song: Song) {
         fileOf(song).delete()
+        coverOf(song).delete()
         songs.remove(song)
         playlists.forEach { it.songIds.remove(song.id) }
         save()

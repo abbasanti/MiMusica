@@ -41,20 +41,23 @@ object Downloader {
                     .addOption("--no-playlist")
                     .addOption("-f", "bestaudio[ext=m4a]/bestaudio")
                     .addOption("--write-info-json")
+                    .addOption("--write-thumbnail")
                     .addOption("-o", "${tmp.absolutePath}/audio.%(ext)s")
                 YoutubeDL.getInstance().execute(request, "descarga") { progress, _, _ ->
                     if (progress >= 0) publish("Descargando… ${progress.toInt()}%")
                 }
 
                 val info = JSONObject(File(tmp, "audio.info.json").readText())
-                val audio = tmp.listFiles()?.firstOrNull {
-                    it.nameWithoutExtension == "audio" && it.extension != "part"
-                } ?: error("No se encontró el audio descargado")
+                val images = setOf("jpg", "jpeg", "png", "webp")
+                val files = tmp.listFiles().orEmpty().filter { it.nameWithoutExtension == "audio" }
+                val cover = files.firstOrNull { it.extension in images }
+                val audio = files.firstOrNull { it.extension !in images && it.extension != "part" }
+                    ?: error("No se encontró el audio descargado")
+                val (title, artist) = names(info)
 
                 main.post {
                     try {
-                        Store.addSong(info.getString("id"), info.getString("title"),
-                            info.optString("uploader"), audio)
+                        Store.addSong(info.getString("id"), title, artist, audio, cover)
                         publish(null)
                     } catch (e: Exception) {
                         publish("Error: ${e.message}")
@@ -66,6 +69,19 @@ object Downloader {
                 publish("Error: $last")
             }
         }
+    }
+
+    /** Usa los datos musicales de YouTube; si no hay, los deduce de "Artista - Canción". */
+    private fun names(info: JSONObject): Pair<String, String> {
+        fun field(key: String) = if (info.isNull(key)) "" else info.optString(key).trim()
+        val videoTitle = field("title")
+        val track = field("track")
+        val artist = field("artist")
+        if (track.isNotEmpty() && artist.isNotEmpty()) return track to artist
+        val parts = videoTitle.split(" - ", " – ", limit = 2)
+        if (parts.size == 2) return parts[1].trim() to parts[0].trim()
+        val channel = field("uploader").removeSuffix(" - Topic")
+        return videoTitle to artist.ifEmpty { channel }
     }
 
     /** YouTube cambia seguido: se actualiza yt-dlp una vez por sesión. */

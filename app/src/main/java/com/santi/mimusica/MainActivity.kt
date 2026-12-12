@@ -2,6 +2,7 @@ package com.santi.mimusica
 
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -9,6 +10,8 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
@@ -31,7 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var player: MediaController? = null
 
     private val playerListener = object : Player.Listener {
-        override fun onMediaMetadataChanged(metadata: MediaMetadata) = showNowPlaying()
+        override fun onEvents(player: Player, events: Player.Events) = showNowPlaying()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +45,13 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSongs).setOnClickListener { go(lists = false) }
         findViewById<Button>(R.id.btnLists).setOnClickListener { go(lists = true) }
         findViewById<Button>(R.id.btnAdd).setOnClickListener { add() }
+
+        findViewById<View>(R.id.miniPlayer).setOnClickListener { showPlayer(true) }
+        findViewById<View>(R.id.btnClose).setOnClickListener { showPlayer(false) }
+        findViewById<View>(R.id.btnPlay).setOnClickListener {
+            player?.let { if (it.isPlaying) it.pause() else it.play() }
+        }
+        showPlayer(savedInstanceState?.getBoolean("playerOpen") == true)
 
         val list = findViewById<ListView>(R.id.list)
         list.setOnItemClickListener { _, _, position, _ ->
@@ -60,7 +70,9 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (openList != null) {
+                if (playerOpen()) {
+                    showPlayer(false)
+                } else if (openList != null) {
                     openList = null
                     refresh()
                 } else {
@@ -72,6 +84,18 @@ class MainActivity : AppCompatActivity() {
         })
 
         if (savedInstanceState == null) handleShare(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("playerOpen", playerOpen())
+    }
+
+    private fun playerOpen() = findViewById<View>(R.id.fullPlayer).visibility == View.VISIBLE
+
+    private fun showPlayer(open: Boolean) {
+        findViewById<View>(R.id.fullPlayer).visibility = if (open) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.library).visibility = if (open) View.GONE else View.VISIBLE
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -165,16 +189,50 @@ class MainActivity : AppCompatActivity() {
             MediaItem.Builder()
                 .setMediaId(it.id)
                 .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-                .setMediaMetadata(MediaMetadata.Builder().setTitle(it.title).setArtist(it.artist).build())
+                .setMediaMetadata(metadataOf(it))
                 .build()
         }
         controller.setMediaItems(items, start, 0)
         controller.prepare()
         controller.play()
+        showPlayer(true)
+    }
+
+    private fun metadataOf(song: Song): MediaMetadata {
+        val builder = MediaMetadata.Builder().setTitle(song.title).setArtist(song.artist)
+        val cover = Store.coverOf(song)
+        if (cover.exists()) builder.setArtworkUri(Uri.fromFile(cover))
+        return builder.build()
     }
 
     private fun showNowPlaying() {
-        findViewById<TextView>(R.id.nowPlaying).text = player?.mediaMetadata?.title ?: ""
+        val current = player?.currentMediaItem
+        val metadata = player?.mediaMetadata
+        findViewById<View>(R.id.miniPlayer).visibility = if (current == null) View.GONE else View.VISIBLE
+        if (current == null) showPlayer(false)
+
+        val title = metadata?.title ?: ""
+        val artist = metadata?.artist ?: ""
+        findViewById<TextView>(R.id.miniTitle).text = title
+        findViewById<TextView>(R.id.miniArtist).text = artist
+        findViewById<TextView>(R.id.fullTitle).text = title
+        findViewById<TextView>(R.id.fullArtist).text = artist
+        findViewById<ImageButton>(R.id.btnPlay).setImageResource(
+            if (player?.isPlaying == true) android.R.drawable.ic_media_pause
+            else android.R.drawable.ic_media_play
+        )
+        showCover(current?.mediaId)
+    }
+
+    private fun showCover(songId: String?) {
+        val full = findViewById<ImageView>(R.id.fullCover)
+        if (full.tag == songId && songId != null) return
+        full.tag = songId
+        val bitmap = Store.songs.find { it.id == songId }
+            ?.let { BitmapFactory.decodeFile(Store.coverOf(it).absolutePath) }
+        listOf(full, findViewById<ImageView>(R.id.miniCover)).forEach {
+            if (bitmap != null) it.setImageBitmap(bitmap) else it.setImageResource(R.drawable.icono)
+        }
     }
 
     private fun add() {
@@ -255,7 +313,7 @@ class MainActivity : AppCompatActivity() {
     private fun songMenu(song: Song, position: Int) {
         val current = openList
         val options = if (current != null) arrayOf("Subir", "Bajar", "Quitar de la playlist")
-        else arrayOf("Agregar a playlist", "Cambiar nombre", "Borrar canción")
+        else arrayOf("Agregar a playlist", "Cambiar nombre de la canción", "Cambiar artista", "Borrar canción")
         MaterialAlertDialogBuilder(this)
             .setTitle(song.title)
             .setItems(options) { _, which ->
@@ -277,7 +335,12 @@ class MainActivity : AppCompatActivity() {
                             Store.save()
                             refresh()
                         }
-                        2 -> confirm("¿Borrar ${song.title}?") {
+                        2 -> askText("Cambiar artista", song.artist) {
+                            song.artist = it
+                            Store.save()
+                            refresh()
+                        }
+                        3 -> confirm("¿Borrar ${song.title}?") {
                             Store.deleteSong(song)
                             refresh()
                         }
