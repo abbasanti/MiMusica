@@ -1,10 +1,13 @@
 package com.santi.mimusica
 
+import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -24,7 +27,21 @@ class PlayerService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        // Con la cola en repetición, "siguiente" está disponible también en la última canción.
+        player.repeatMode = Player.REPEAT_MODE_ALL
+
+        val notification = DefaultMediaNotificationProvider.Builder(this).build()
+        notification.setSmallIcon(R.drawable.ic_musica)
+        setMediaNotificationProvider(notification)
+
+        // Lo que se abre al tocar el control multimedia de Android.
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN_PLAYER, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         session = MediaSession.Builder(this, player)
+            .setSessionActivity(openApp)
             .setCallback(object : MediaSession.Callback {
                 // La URI no viaja entre la pantalla y el servicio: se reconstruye acá.
                 override fun onAddMediaItems(

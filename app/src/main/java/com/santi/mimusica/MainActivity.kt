@@ -34,6 +34,10 @@ import com.google.common.util.concurrent.ListenableFuture
 private data class Row(val name: String, val detail: String, val song: Song?)
 
 class MainActivity : AppCompatActivity() {
+    companion object {
+        const val OPEN_PLAYER = "openPlayer"
+    }
+
     private var tab = R.id.tabHome
     private val tabs = listOf(R.id.tabHome, R.id.tabLists, R.id.tabDownload, R.id.tabSettings)
     private val covers = LruCache<String, Bitmap>(60)
@@ -119,7 +123,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) handleIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -137,7 +141,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleShare(intent)
+        handleIntent(intent)
     }
 
     override fun onStart() {
@@ -165,7 +169,8 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun handleShare(intent: Intent?) {
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(OPEN_PLAYER, false) == true) showPlayer(true)
         if (intent?.action != Intent.ACTION_SEND) return
         intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
             go(R.id.tabDownload)
