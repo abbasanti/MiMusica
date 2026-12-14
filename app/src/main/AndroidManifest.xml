@@ -10,7 +10,7 @@
         android:extractNativeLibs="true"
         android:icon="@drawable/icono"
         android:label="Mi Música"
-        android:theme="@style/Theme.Material3.Dark.NoActionBar">
+        android:theme="@style/Tema">
 
         <activity
             android:name=".MainActivity"

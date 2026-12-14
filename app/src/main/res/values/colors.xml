@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondo">#610002</color>
+    <color name="tarjeta">#8F0003</color>
+    <color name="barra">#9F310E</color>
+    <color name="suave">#FFD9CF</color>
+    <color name="acento">#FFB4A6</color>
+    <!-- Quita el velo negro de los controles del reproductor -->
+    <color name="exo_bottom_bar_background">#00000000</color>
+    <color name="exo_black_opacity_60">#00000000</color>
+</resources>

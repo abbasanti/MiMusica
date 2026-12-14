@@ -1,13 +1,17 @@
 package com.santi.mimusica
 
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.text.format.Formatter
+import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
@@ -27,8 +31,12 @@ import androidx.media3.ui.PlayerControlView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.common.util.concurrent.ListenableFuture
 
+private data class Row(val name: String, val detail: String, val song: Song?)
+
 class MainActivity : AppCompatActivity() {
-    private var showingLists = false
+    private var tab = R.id.tabHome
+    private val tabs = listOf(R.id.tabHome, R.id.tabLists, R.id.tabDownload, R.id.tabSettings)
+    private val covers = LruCache<String, Bitmap>(60)
     private var openList: Playlist? = null
     private var future: ListenableFuture<MediaController>? = null
     private var player: MediaController? = null
@@ -42,8 +50,24 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         Store.load(this)
 
-        findViewById<Button>(R.id.btnSongs).setOnClickListener { go(lists = false) }
-        findViewById<Button>(R.id.btnLists).setOnClickListener { go(lists = true) }
+        tabs.forEach { id -> findViewById<View>(id).setOnClickListener { go(id) } }
+        tab = savedInstanceState?.getInt("tab", R.id.tabHome) ?: R.id.tabHome
+        listOf(R.id.miniCover, R.id.fullCover).forEach { findViewById<ImageView>(it).clipToOutline = true }
+
+        val link = findViewById<EditText>(R.id.link)
+        findViewById<Button>(R.id.btnDownload).setOnClickListener {
+            if (startDownload(link.text.toString())) link.text.clear()
+        }
+        findViewById<Button>(R.id.btnPaste).setOnClickListener {
+            val clip = getSystemService(ClipboardManager::class.java).primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)
+            if (text.isNullOrBlank()) {
+                Toast.makeText(this, "No hay ningún link copiado", Toast.LENGTH_SHORT).show()
+            } else {
+                link.setText(text)
+            }
+        }
+        findViewById<Button>(R.id.btnUpdate).setOnClickListener { Downloader.updateNow(this) }
         findViewById<Button>(R.id.btnAdd).setOnClickListener { add() }
 
         findViewById<View>(R.id.miniPlayer).setOnClickListener { showPlayer(true) }
@@ -55,7 +79,7 @@ class MainActivity : AppCompatActivity() {
 
         val list = findViewById<ListView>(R.id.list)
         list.setOnItemClickListener { _, _, position, _ ->
-            if (showingLists && openList == null) {
+            if (tab == R.id.tabLists && openList == null) {
                 openList = Store.playlists[position]
                 refresh()
             } else {
@@ -63,7 +87,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         list.setOnItemLongClickListener { _, _, position, _ ->
-            if (showingLists && openList == null) listMenu(Store.playlists[position])
+            if (tab == R.id.tabLists && openList == null) listMenu(Store.playlists[position])
             else songMenu(visibleSongs()[position], position)
             true
         }
@@ -75,6 +99,8 @@ class MainActivity : AppCompatActivity() {
                 } else if (openList != null) {
                     openList = null
                     refresh()
+                } else if (tab != R.id.tabHome) {
+                    go(R.id.tabHome)
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -89,6 +115,7 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("playerOpen", playerOpen())
+        outState.putInt("tab", tab)
     }
 
     private fun playerOpen() = findViewById<View>(R.id.fullPlayer).visibility == View.VISIBLE
@@ -130,56 +157,125 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
-        intent.getStringExtra(Intent.EXTRA_TEXT)?.let { startDownload(it) }
+        intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
+            go(R.id.tabDownload)
+            startDownload(it)
+        }
     }
 
-    private fun startDownload(text: String) {
+    private fun startDownload(text: String): Boolean {
         val url = Regex("""https?://\S+""").find(text)?.value
         val host = url?.let { Uri.parse(it).host } ?: ""
         val isYouTube = host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
-        if (url != null && isYouTube) Downloader.download(this, url)
-        else Toast.makeText(this, "Ese no es un link de YouTube", Toast.LENGTH_LONG).show()
+        if (url != null && isYouTube) {
+            Downloader.download(this, url)
+            return true
+        }
+        Toast.makeText(this, "Ese no es un link de YouTube", Toast.LENGTH_LONG).show()
+        return false
     }
 
-    private fun go(lists: Boolean) {
-        showingLists = lists
+    private fun go(id: Int) {
+        tab = id
         openList = null
         refresh()
     }
 
     private fun visibleSongs(): List<Song> = openList?.let { Store.songsOf(it) } ?: Store.songs.toList()
 
+    private fun show(id: Int, visible: Boolean) {
+        findViewById<View>(id).visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
     private fun refresh() {
-        val isListIndex = showingLists && openList == null
-        findViewById<TextView>(R.id.title).text =
-            openList?.name ?: if (showingLists) "Mis playlists" else "Mis canciones"
-        findViewById<Button>(R.id.btnAdd).text = when {
-            isListIndex -> "Nueva playlist"
-            openList != null -> "Agregar canciones"
-            else -> "Descargar desde YouTube"
+        tabs.forEach { findViewById<View>(it).isSelected = it == tab }
+        val isListIndex = tab == R.id.tabLists && openList == null
+        val showsList = tab == R.id.tabHome || tab == R.id.tabLists
+
+        val title = findViewById<TextView>(R.id.title)
+        title.text = when (tab) {
+            R.id.tabLists -> openList?.name ?: "Playlists"
+            R.id.tabDownload -> "Descargar"
+            R.id.tabSettings -> "Configuración"
+            else -> ""
         }
-        val status = findViewById<TextView>(R.id.status)
-        status.text = Downloader.status
-        status.visibility = if (Downloader.status == null) View.GONE else View.VISIBLE
+        show(R.id.title, tab != R.id.tabHome)
+        findViewById<TextView>(R.id.status).text = Downloader.status
+        show(R.id.status, Downloader.status != null)
+        show(R.id.list, showsList)
+        show(R.id.downloadPane, tab == R.id.tabDownload)
+        show(R.id.settingsPane, tab == R.id.tabSettings)
+        show(R.id.btnAdd, tab == R.id.tabLists)
+        findViewById<Button>(R.id.btnAdd).text = if (isListIndex) "Nueva playlist" else "Agregar canciones"
+
+        val songs = visibleSongs()
+        val empty = findViewById<TextView>(R.id.empty)
+        empty.text = when {
+            isListIndex -> "Todavía no tenés playlists. Creá la primera."
+            openList != null -> "Esta playlist está vacía. Agregá canciones."
+            else -> "Todavía no tenés canciones. Tocá la flecha de abajo para descargar una."
+        }
+        show(R.id.empty, showsList && if (isListIndex) Store.playlists.isEmpty() else songs.isEmpty())
+
+        if (tab == R.id.tabSettings) showSettings()
+        if (!showsList) return
 
         val rows = if (isListIndex) {
-            Store.playlists.map { it.name to "${Store.songsOf(it).size} canciones" }
+            Store.playlists.map { list ->
+                val inside = Store.songsOf(list)
+                val count = if (inside.size == 1) "1 canción" else "${inside.size} canciones"
+                Row(list.name, count, inside.firstOrNull())
+            }
         } else {
-            visibleSongs().map { it.title to it.artist }
+            songs.map { Row(it.title, it.artist, it) }
         }
         val list = findViewById<ListView>(R.id.list)
         val state = list.onSaveInstanceState()
-        list.adapter = object : ArrayAdapter<Pair<String, String>>(
-            this, android.R.layout.simple_list_item_2, android.R.id.text1, rows
-        ) {
+        list.adapter = object : BaseAdapter() {
+            override fun getCount() = rows.size
+            override fun getItem(position: Int) = rows[position]
+            override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = super.getView(position, convertView, parent)
-                view.findViewById<TextView>(android.R.id.text1).text = rows[position].first
-                view.findViewById<TextView>(android.R.id.text2).text = rows[position].second
+                val view = convertView ?: layoutInflater.inflate(R.layout.item, parent, false)
+                val row = rows[position]
+                view.findViewById<TextView>(R.id.name).text = row.name
+                view.findViewById<TextView>(R.id.detail).text = row.detail
+                val image = view.findViewById<ImageView>(R.id.cover)
+                image.clipToOutline = true
+                setCover(image, row.song)
                 return view
             }
         }
         state?.let { list.onRestoreInstanceState(it) }
+    }
+
+    private fun setCover(image: ImageView, song: Song?) {
+        val bitmap = song?.let { coverBitmap(it) }
+        if (bitmap != null) {
+            image.scaleType = ImageView.ScaleType.CENTER_CROP
+            image.setImageBitmap(bitmap)
+        } else {
+            image.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            image.setImageResource(R.drawable.ic_musica)
+        }
+    }
+
+    /** Miniatura reducida y en memoria, para que la lista no se trabe. */
+    private fun coverBitmap(song: Song): Bitmap? {
+        val file = Store.coverOf(song)
+        if (!file.exists()) return null
+        val key = "${song.id}:${file.lastModified()}"
+        covers.get(key)?.let { return it }
+        val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+        return BitmapFactory.decodeFile(file.absolutePath, options)?.also { covers.put(key, it) }
+    }
+
+    private fun showSettings() {
+        val bytes = Store.songs.sumOf { Store.fileOf(it).length() + Store.coverOf(it).length() }
+        findViewById<TextView>(R.id.storage).text =
+            "Canciones guardadas: ${Store.songs.size}\nEspacio usado: ${Formatter.formatFileSize(this, bytes)}"
+        findViewById<TextView>(R.id.version).text =
+            "Versión ${packageManager.getPackageInfo(packageName, 0).versionName}"
     }
 
     private fun play(songs: List<Song>, start: Int) {
@@ -218,8 +314,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.fullTitle).text = title
         findViewById<TextView>(R.id.fullArtist).text = artist
         findViewById<ImageButton>(R.id.btnPlay).setImageResource(
-            if (player?.isPlaying == true) android.R.drawable.ic_media_pause
-            else android.R.drawable.ic_media_play
+            if (player?.isPlaying == true) R.drawable.ic_pausa else R.drawable.ic_play
         )
         showCover(current?.mediaId)
     }
@@ -231,17 +326,14 @@ class MainActivity : AppCompatActivity() {
         val bitmap = Store.songs.find { it.id == songId }
             ?.let { BitmapFactory.decodeFile(Store.coverOf(it).absolutePath) }
         listOf(full, findViewById<ImageView>(R.id.miniCover)).forEach {
-            if (bitmap != null) it.setImageBitmap(bitmap) else it.setImageResource(R.drawable.icono)
+            if (bitmap != null) it.setImageBitmap(bitmap) else it.setImageResource(R.drawable.ic_musica)
         }
     }
 
     private fun add() {
         val current = openList
-        when {
-            current != null -> pickSongs(current)
-            showingLists -> askText("Nueva playlist", "") { Store.newPlaylist(it); refresh() }
-            else -> askText("Pegá el link de YouTube", "") { startDownload(it) }
-        }
+        if (current != null) pickSongs(current)
+        else askText("Nueva playlist", "") { Store.newPlaylist(it); refresh() }
     }
 
     private fun askText(title: String, initial: String, done: (String) -> Unit) {

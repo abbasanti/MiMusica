@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:statusBarColor">@color/fondo</item>
+        <item name="android:navigationBarColor">@color/barra</item>
+        <item name="colorPrimary">@color/acento</item>
+        <item name="colorOnPrimary">@color/fondo</item>
+        <item name="colorSurface">@color/fondo</item>
+        <item name="colorSurfaceContainerHigh">@color/tarjeta</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+    </style>
+</resources>

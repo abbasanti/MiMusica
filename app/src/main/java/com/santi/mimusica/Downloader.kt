@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
@@ -59,6 +60,7 @@ object Downloader {
                     try {
                         Store.addSong(info.getString("id"), title, artist, audio, cover)
                         publish(null)
+                        Toast.makeText(app, "Guardada: $title", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
                         publish("Error: ${e.message}")
                     }
@@ -67,6 +69,24 @@ object Downloader {
                 Log.e("MiMusica", "Falló la descarga", e)
                 val last = e.message?.trim()?.lines()?.lastOrNull() ?: e.javaClass.simpleName
                 publish("Error: $last")
+            }
+        }
+    }
+
+    /** Actualización manual, desde Configuración. */
+    fun updateNow(context: Context) {
+        val app = context.applicationContext
+        publish("En cola…")
+        executor.execute {
+            try {
+                YoutubeDL.getInstance().init(app)
+                publish("Actualizando el descargador…")
+                YoutubeDL.getInstance().updateYoutubeDL(app, YoutubeDL.UpdateChannel.STABLE)
+                updated = true
+                publish("El descargador está al día")
+            } catch (e: Exception) {
+                Log.w("MiMusica", "No se pudo actualizar yt-dlp", e)
+                publish("No se pudo actualizar. Revisá tu conexión.")
             }
         }
     }
