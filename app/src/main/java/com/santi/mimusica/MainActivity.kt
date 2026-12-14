@@ -17,6 +17,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ListView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -27,7 +28,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import androidx.media3.ui.PlayerControlView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -40,6 +40,15 @@ class MainActivity : AppCompatActivity() {
     private var openList: Playlist? = null
     private var future: ListenableFuture<MediaController>? = null
     private var player: MediaController? = null
+
+    private var dragging = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            updateProgress()
+            findViewById<View>(R.id.seek).postDelayed(this, 500)
+        }
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = showNowPlaying()
@@ -76,6 +85,7 @@ class MainActivity : AppCompatActivity() {
             player?.let { if (it.isPlaying) it.pause() else it.play() }
         }
         showPlayer(savedInstanceState?.getBoolean("playerOpen") == true)
+        setUpControls()
 
         val list = findViewById<ListView>(R.id.list)
         list.setOnItemClickListener { _, _, position, _ ->
@@ -134,13 +144,13 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         Downloader.listener = { refresh() }
         refresh()
+        findViewById<View>(R.id.seek).post(ticker)
         val token = SessionToken(this, ComponentName(this, PlayerService::class.java))
         val pending = MediaController.Builder(this, token).buildAsync()
         future = pending
         pending.addListener({
             if (!pending.isCancelled) {
                 player = pending.get().also { it.addListener(playerListener) }
-                findViewById<PlayerControlView>(R.id.controls).player = player
                 showNowPlaying()
             }
         }, ContextCompat.getMainExecutor(this))
@@ -148,7 +158,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         Downloader.listener = null
-        findViewById<PlayerControlView>(R.id.controls).player = null
+        findViewById<View>(R.id.seek).removeCallbacks(ticker)
         player?.removeListener(playerListener)
         player = null
         future?.let { MediaController.releaseFuture(it) }
@@ -313,10 +323,75 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.miniArtist).text = artist
         findViewById<TextView>(R.id.fullTitle).text = title
         findViewById<TextView>(R.id.fullArtist).text = artist
-        findViewById<ImageButton>(R.id.btnPlay).setImageResource(
-            if (player?.isPlaying == true) R.drawable.ic_pausa else R.drawable.ic_play
-        )
+        val icon = if (player?.isPlaying == true) R.drawable.ic_pausa else R.drawable.ic_play
+        findViewById<ImageButton>(R.id.btnPlay).setImageResource(icon)
+        findViewById<ImageButton>(R.id.btnBigPlay).setImageResource(icon)
+        showModes()
+        updateProgress()
         showCover(current?.mediaId)
+    }
+
+    private fun setUpControls() {
+        findViewById<View>(R.id.btnBigPlay).setOnClickListener {
+            player?.let { if (it.isPlaying) it.pause() else it.play() }
+        }
+        findViewById<View>(R.id.btnPrev).setOnClickListener { player?.seekToPrevious() }
+        findViewById<View>(R.id.btnNext).setOnClickListener { player?.seekToNext() }
+        findViewById<View>(R.id.btnShuffle).setOnClickListener {
+            player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+        }
+        findViewById<View>(R.id.btnRepeat).setOnClickListener {
+            player?.let {
+                it.repeatMode = when (it.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }
+        }
+        findViewById<SeekBar>(R.id.seek).setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) findViewById<TextView>(R.id.elapsed).text = time(progress.toLong())
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                dragging = true
+            }
+
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                dragging = false
+                player?.seekTo(bar.progress.toLong())
+            }
+        })
+    }
+
+    private fun updateProgress() {
+        val controller = player ?: return
+        val total = controller.duration.coerceAtLeast(0)
+        val position = controller.currentPosition.coerceIn(0, total)
+        val seek = findViewById<SeekBar>(R.id.seek)
+        seek.max = total.toInt()
+        findViewById<TextView>(R.id.duration).text = time(total)
+        if (!dragging) {
+            seek.progress = position.toInt()
+            findViewById<TextView>(R.id.elapsed).text = time(position)
+        }
+    }
+
+    private fun time(millis: Long): String {
+        val seconds = millis / 1000
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
+    private fun showModes() {
+        val controller = player ?: return
+        findViewById<View>(R.id.btnShuffle).alpha = if (controller.shuffleModeEnabled) 1f else 0.4f
+        val repeat = findViewById<ImageButton>(R.id.btnRepeat)
+        repeat.alpha = if (controller.repeatMode == Player.REPEAT_MODE_OFF) 0.4f else 1f
+        repeat.setImageResource(
+            if (controller.repeatMode == Player.REPEAT_MODE_ONE) R.drawable.ic_repetir_una
+            else R.drawable.ic_repetir
+        )
     }
 
     private fun showCover(songId: String?) {
@@ -325,6 +400,9 @@ class MainActivity : AppCompatActivity() {
         full.tag = songId
         val bitmap = Store.songs.find { it.id == songId }
             ?.let { BitmapFactory.decodeFile(Store.coverOf(it).absolutePath) }
+        val margin = if (bitmap == null) (64 * resources.displayMetrics.density).toInt() else 0
+        full.setPadding(margin, margin, margin, margin)
+        full.scaleType = if (bitmap == null) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         listOf(full, findViewById<ImageView>(R.id.miniCover)).forEach {
             if (bitmap != null) it.setImageBitmap(bitmap) else it.setImageResource(R.drawable.ic_musica)
         }
