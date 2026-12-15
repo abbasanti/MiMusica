@@ -102,6 +102,13 @@
                     android:layout_height="56dp"
                     android:text="Actualizar descargador" />
 
+                <Button
+                    android:id="@+id/btnIpod"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="12dp"
+                    android:text="Enviar y sincronizar" />
+
                 <TextView
                     android:id="@+id/version"
                     android:layout_width="match_parent"

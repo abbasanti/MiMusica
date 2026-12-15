@@ -92,7 +92,7 @@ object Downloader {
     }
 
     /** Usa los datos musicales de YouTube; si no hay, los deduce de "Artista - Canción". */
-    private fun names(info: JSONObject): Pair<String, String> {
+    fun names(info: JSONObject): Pair<String, String> {
         fun field(key: String) = if (info.isNull(key)) "" else info.optString(key).trim()
         val videoTitle = field("title")
         val track = field("track")

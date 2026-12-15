@@ -81,6 +81,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         findViewById<Button>(R.id.btnUpdate).setOnClickListener { Downloader.updateNow(this) }
+        findViewById<Button>(R.id.btnIpod).setOnClickListener {
+            startActivity(Intent(this, EnviarActivity::class.java))
+        }
         findViewById<Button>(R.id.btnAdd).setOnClickListener { add() }
 
         findViewById<View>(R.id.miniPlayer).setOnClickListener { showPlayer(true) }
@@ -467,15 +470,15 @@ class MainActivity : AppCompatActivity() {
     private fun listMenu(playlist: Playlist) {
         MaterialAlertDialogBuilder(this)
             .setTitle(playlist.name)
-            .setItems(arrayOf("Cambiar nombre", "Borrar playlist")) { _, which ->
-                if (which == 0) {
-                    askText("Cambiar nombre", playlist.name) {
+            .setItems(arrayOf("Cambiar nombre", "Enviar a iPod u otro dispositivo", "Borrar playlist")) { _, which ->
+                when (which) {
+                    0 -> askText("Cambiar nombre", playlist.name) {
                         playlist.name = it
                         Store.save()
                         refresh()
                     }
-                } else {
-                    confirm("¿Borrar ${playlist.name}?") {
+                    1 -> sendPlaylist(playlist)
+                    else -> confirm("¿Borrar ${playlist.name}?") {
                         Store.playlists.remove(playlist)
                         Store.save()
                         refresh()
@@ -485,10 +488,27 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Deja la playlist (con sus canciones) lista para que otro dispositivo la traiga. */
+    private fun sendPlaylist(playlist: Playlist) {
+        Outbox.playlistIds += playlist.id
+        Outbox.songIds.addAll(playlist.songIds)
+        openSend("Playlist «${playlist.name}» lista para enviar")
+    }
+
+    private fun sendSong(song: Song) {
+        Outbox.songIds += song.id
+        openSend("«${song.title}» lista para enviar")
+    }
+
+    private fun openSend(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        startActivity(Intent(this, EnviarActivity::class.java))
+    }
+
     private fun songMenu(song: Song, position: Int) {
         val current = openList
         val options = if (current != null) arrayOf("Subir", "Bajar", "Quitar de la playlist")
-        else arrayOf("Agregar a playlist", "Cambiar nombre de la canción", "Cambiar artista", "Borrar canción")
+        else arrayOf("Agregar a playlist", "Cambiar nombre de la canción", "Cambiar artista", "Enviar a iPod u otro dispositivo", "Borrar canción")
         MaterialAlertDialogBuilder(this)
             .setTitle(song.title)
             .setItems(options) { _, which ->
@@ -515,7 +535,8 @@ class MainActivity : AppCompatActivity() {
                             Store.save()
                             refresh()
                         }
-                        3 -> confirm("¿Borrar ${song.title}?") {
+                        3 -> sendSong(song)
+                        4 -> confirm("¿Borrar ${song.title}?") {
                             Store.deleteSong(song)
                             refresh()
                         }
