@@ -26,19 +26,31 @@ object Converter {
         FFmpeg.getInstance().init(app)
         val binary = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so")
         val libs = File(app.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
-        val codec = if (item.source.extension.lowercase() in setOf("m4a", "mp4")) listOf("-c:a", "copy")
-        else listOf("-c:a", "aac", "-b:a", "160k")
         val tmp = File(cache(), "${item.id}.tmp.m4a")
-        val builder = ProcessBuilder(
-            listOf(binary.absolutePath, "-y", "-loglevel", "error", "-i", item.source.absolutePath, "-vn") +
-                codec + listOf("-movflags", "+faststart", tmp.absolutePath)
-        )
-        builder.environment()["LD_LIBRARY_PATH"] =
-            libs.absolutePath + ":" + app.applicationInfo.nativeLibraryDir
-        builder.redirectErrorStream(true)
-        val process = builder.start()
-        val log = process.inputStream.bufferedReader().readText()
-        check(process.waitFor() == 0) { "No se pudo convertir: ${log.trim().lines().lastOrNull()}" }
+        val canCopy = item.source.extension.lowercase() in setOf("m4a", "mp4")
+        // Si copiar el audio tal cual falla, se vuelve a intentar recodificándolo a AAC.
+        val attempts = if (canCopy) listOf(listOf("-c:a", "copy"), listOf("-c:a", "aac", "-b:a", "160k"))
+        else listOf(listOf("-c:a", "aac", "-b:a", "160k"))
+        var lastError = ""
+        var done = false
+        for (codec in attempts) {
+            tmp.delete()
+            val builder = ProcessBuilder(
+                listOf(binary.absolutePath, "-y", "-loglevel", "error", "-i", item.source.absolutePath, "-vn") +
+                    codec + listOf("-movflags", "+faststart", tmp.absolutePath)
+            )
+            builder.environment()["LD_LIBRARY_PATH"] =
+                libs.absolutePath + ":" + app.applicationInfo.nativeLibraryDir
+            builder.redirectErrorStream(true)
+            val process = builder.start()
+            val log = process.inputStream.bufferedReader().readText()
+            if (process.waitFor() == 0 && tmp.length() > 0) {
+                done = true
+                break
+            }
+            lastError = log.trim().lines().lastOrNull().orEmpty()
+        }
+        check(done) { "No se pudo convertir: $lastError" }
         out.delete()
         check(tmp.renameTo(out)) { "No se pudo guardar el audio convertido" }
         return out

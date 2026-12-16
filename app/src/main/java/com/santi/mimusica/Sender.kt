@@ -59,7 +59,7 @@ data class Item(
 object Sender {
     /** Canciones que se ofrecen: las elegidas de la biblioteca más las descargadas "de paso". */
     fun items(): List<Item> {
-        val library = Store.songs.filter { Outbox.all || it.id in Outbox.songIds }.map {
+        val library = Store.songs.filter { (Outbox.all || it.id in Outbox.songIds) && Store.fileOf(it).isFile }.map {
             val cover = Store.coverOf(it)
             Item(it.id, it.title, it.artist, Store.fileOf(it), if (cover.exists()) cover else null, false)
         }
