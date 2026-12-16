@@ -1,0 +1,28 @@
+name: Compilar APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar (con reintentos)
+        run: |
+          for i in 1 2 3 4 5; do
+            gradle :app:assembleDebug --stacktrace && exit 0
+            echo "Intento $i fallo, espero y reintento"
+            sleep $((i*45))
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiMusica-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
