@@ -20,6 +20,8 @@ object Converter {
     @Synchronized
     fun audio(item: Item): File {
         if (item.ready) return item.source
+        // Las m4a (AAC) ya las lee el iPod: se mandan tal cual, sin pasar por ffmpeg.
+        if (item.source.extension.lowercase() in setOf("m4a", "mp4")) return item.source
         val out = File(cache(), "${item.id}.m4a")
         if (out.exists() && out.lastModified() >= item.source.lastModified()) return out
 
